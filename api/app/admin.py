@@ -11,7 +11,7 @@ from starlette.responses import RedirectResponse
 from wtforms import SelectField
 
 from app.db import SessionLocal, engine
-from app.models import AuthSession, Club, Event, Registration, Room, User
+from app.models import AuthSession, Club, Event, Registration, Room, User, OutboxMessage
 from app.security import SESSION_TTL, new_session_token, token_digest, verify_password
 from app.services.events import EventService
 from app.settings import settings
@@ -180,6 +180,15 @@ class RegistrationAdmin(ModelView, model=Registration):
     can_edit = False
     column_list = [Registration.id, Registration.event, Registration.user, Registration.status, Registration.created_at]
 
+class OutboxAdmin(ModelView, model=OutboxMessage):
+    name = "Исходящее"
+    name_plural = "Исходящие"
+    icon = "fa-solid fa-envelope"
+    can_create = False
+    can_edit = False
+    column_list = [OutboxMessage.id, OutboxMessage.recipient, OutboxMessage.subject,
+                   OutboxMessage.attempts, OutboxMessage.sent_at, OutboxMessage.last_error]
+    column_default_sort = [(OutboxMessage.id, True)]
 
 def setup_admin(app: FastAPI) -> Admin:
     admin = Admin(
