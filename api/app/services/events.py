@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pydantic import ValidationError
 
 from app.auth import can_manage, ensure_can_manage
-from app.domain_events import SeatsChanged, EventRescheduled
+from app.domain_events import EventCancelled, SeatsChanged, EventRescheduled
 from app.errors import NotFound, Conflict, Invalid
 from app.models import Event, User, Club
 from app.schemas import EventCreate
@@ -119,6 +119,20 @@ class EventService:
         event = self._get_managed(user, event_id)
         self.uow.events.delete(event)
         self.uow.commit()
+
+    def cancel_event(self, user: User, event_id: int) -> Event:
+        """Отмена организатором: published/pending → cancelled, до начала (BR-8)."""
+        event = self._get_managed(user, event_id)
+        if event.status not in ("published", "pending"):
+            raise Conflict(f"Отменить можно только опубликованное или ожидающее модерации мероприятие (сейчас «{event.status}»)")
+        if event.starts_at <= self._now():
+            raise Conflict("Мероприятие уже началось — отменить его нельзя")
+        event.status = "cancelled"
+        self.uow.record(EventCancelled(event_id))
+        self.uow.commit()
+        logger.info("Мероприятие отменено: %s «%s»", event_id, event.title,
+                    extra={"action": "event_cancelled", "event_id": event_id, "user_id": user.id})
+        return self.uow.events.get_for_read(event_id)
 
     def _get_managed(self, user: User, event_id: int) -> Event:
         event = self.uow.events.get(event_id)

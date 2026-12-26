@@ -12,6 +12,7 @@ from starlette.responses import RedirectResponse
 from wtforms import SelectField
 
 from app.db import SessionLocal, engine
+from app.domain_events import EventRescheduled, SeatsChanged
 from app.errors import Conflict, DomainError
 from app.models import AuditLog, AuthSession, Club, Event, OutboxMessage, Registration, Room, User
 from app.security import SESSION_TTL, new_session_token, token_digest, verify_password
@@ -155,6 +156,27 @@ class EventAdmin(ModelView, model=Event):
                 starts_at = starts_at.replace(tzinfo=timezone.utc)
             if starts_at <= datetime.now(timezone.utc):
                 raise Conflict("Нельзя опубликовать мероприятие, которое уже началось (BR-11)")
+        if not is_created:
+            request.state.event_before = (model.starts_at, model.ends_at, model.capacity)
+
+    async def after_model_change(
+        self, data: dict, model: Event, is_created: bool, request: Request
+    ) -> None:
+        """Форма админки идёт мимо EventService.update, поэтому доменные события
+        записываем здесь — после коммита, в отдельной транзакции. Письма участникам
+        формирует обычный обработчик EventRescheduled, логика не дублируется."""
+        before = getattr(request.state, "event_before", None)
+        if is_created or before is None:
+            return
+        old_start, old_end, old_capacity = before
+        with SessionLocal() as session:
+            uow = UnitOfWork(session)
+            if (model.starts_at, model.ends_at) != (old_start, old_end):
+                uow.record(EventRescheduled(model.id, model.starts_at, model.ends_at))
+            if model.capacity != old_capacity:
+                uow.record(SeatsChanged(model.id))
+            if uow.recorded:
+                uow.commit()
 
     async def _set_status(self, request: Request, new_status: str) -> RedirectResponse:
         pks = [pk for pk in request.query_params.get("pks", "").split(",") if pk]
