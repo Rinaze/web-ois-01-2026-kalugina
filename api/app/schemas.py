@@ -2,6 +2,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 
 class Club(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int = Field(examples=[1])
     name: str = Field(examples=["IT-клуб"])
 
@@ -10,6 +12,7 @@ class ClubCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str = Field(
+        ...,
         min_length=2,
         max_length=100,
         description="Название клуба (от 2 до 100 символов, пробелы по краям обрезаются)",
@@ -28,6 +31,7 @@ class ClubUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str = Field(
+        ...,
         min_length=2,
         max_length=100,
         description="Новое название клуба (от 2 до 100 символов, пробелы по краям обрезаются)",
@@ -43,6 +47,8 @@ class ClubUpdate(BaseModel):
 
 
 class Room(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     building: str
