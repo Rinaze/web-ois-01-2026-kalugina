@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload, with_expression
 
 from app.auth import CurrentUser, ensure_can_manage
 from app.db import SessionDep, violated_constraint
@@ -16,18 +16,37 @@ router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
 
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "Мероприятие не найдено"}}
 CONFLICT = {409: {"model": ErrorResponse, "description": "Нарушено бизнес-правило (BR-1, BR-6)"}}
-UNPROCESSABLE = {422: {"model": ErrorResponse, "description": "Некорректные параметры запроса"}}
 FORBIDDEN = {
     401: {"model": ErrorResponse, "description": "Не выполнен вход"},
     403: {"model": ErrorResponse, "description": "Нет прав на мероприятия этого клуба (BR-8)"},
 }
 
-TOMSK = timezone(timedelta(hours=7))  # часовой пояс вуза: границы дат в фильтрах
-ACTIVE = ("pending", "published")     # статусы, при которых мероприятие держит аудиторию
+TOMSK = timezone(timedelta(hours=7))
+ACTIVE = ("pending", "published")
+
+TAKEN = (
+    select(func.count())
+    .where(Registration.event_id == Event.id, Registration.status == "active")
+    .correlate(Event)
+    .scalar_subquery()
+)
+
+FOR_READ = (
+    selectinload(Event.club),
+    selectinload(Event.room),
+    with_expression(Event.free_seats, Event.capacity - TAKEN),
+)
 
 
 def get_event_or_404(session: Session, event_id: int) -> Event:
     event = session.get(Event, event_id)
+    if event is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
+    return event
+
+
+def load_for_read(session: Session, event_id: int) -> Event:
+    event = session.get(Event, event_id, options=FOR_READ, populate_existing=True)
     if event is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
     return event
@@ -52,7 +71,7 @@ def check_business_rules(session: Session, data: dict, event_id: int | None = No
         Event.status.in_(ACTIVE),
         Event.starts_at < data["ends_at"],
         Event.ends_at > data["starts_at"],
-        )
+    )
     if event_id is not None:
         query = query.where(Event.id != event_id)
     other = session.scalars(query.limit(1)).first()
@@ -64,24 +83,6 @@ def check_business_rules(session: Session, data: dict, event_id: int | None = No
             f"Аудитория «{room.name}» занята: {other.title}, {start:%d.%m %H:%M}–{end:%H:%M}",
         )
     return club
-
-
-def attach_free_seats(session: Session, events: list[Event]) -> list[Event]:
-    """Считает свободные места всем мероприятиям страницы одним запросом — без N+1."""
-    if not events:
-        return events
-    rows = session.execute(
-        select(Registration.event_id, func.count())
-        .where(
-            Registration.event_id.in_([event.id for event in events]),
-            Registration.status == "active",
-        )
-        .group_by(Registration.event_id)
-    ).all()
-    taken = dict(rows)
-    for event in events:
-        event.free_seats = event.capacity - taken.get(event.id, 0)
-    return events
 
 
 def commit_or_409(session: Session) -> None:
@@ -99,7 +100,7 @@ def commit_or_409(session: Session) -> None:
 @router.get(
     "",
     response_model=EventPage,
-    responses=UNPROCESSABLE,
+    responses={422: {"model": ErrorResponse, "description": "Некорректные параметры запроса"}},
     summary="Афиша",
 )
 def list_events(
@@ -145,24 +146,21 @@ def list_events(
 
     total = session.scalar(select(func.count()).select_from(query.subquery()))
     items = session.scalars(
-        query.order_by(Event.starts_at, Event.id).offset((page - 1) * size).limit(size)
+        query.options(*FOR_READ).order_by(Event.starts_at, Event.id).offset((page - 1) * size).limit(size)
     ).all()
-    attach_free_seats(session, items)
     return {"items": items, "total": total, "page": page, "size": size}
 
 
 @router.get("/{event_id}", response_model=EventRead, responses=NOT_FOUND, summary="Одно мероприятие")
 def get_event(event_id: int, session: SessionDep):
-    event = get_event_or_404(session, event_id)
-    attach_free_seats(session, [event])
-    return event
+    return load_for_read(session, event_id)
 
 
 @router.post(
     "",
     response_model=EventRead,
     status_code=status.HTTP_201_CREATED,
-    responses=CONFLICT,
+    responses={**CONFLICT, **FORBIDDEN},
     summary="Создать мероприятие",
 )
 def create_event(payload: EventCreate, user: CurrentUser, session: SessionDep):
@@ -172,14 +170,13 @@ def create_event(payload: EventCreate, user: CurrentUser, session: SessionDep):
     event = Event(**data, author=user)
     session.add(event)
     commit_or_409(session)
-    event.free_seats = event.capacity
-    return event
+    return load_for_read(session, event.id)
 
 
 @router.patch(
     "/{event_id}",
     response_model=EventRead,
-    responses={**NOT_FOUND, **CONFLICT},
+    responses={**NOT_FOUND, **CONFLICT, **FORBIDDEN},
     summary="Изменить мероприятие",
 )
 def update_event(event_id: int, payload: EventUpdate, user: CurrentUser, session: SessionDep):
@@ -196,14 +193,13 @@ def update_event(event_id: int, payload: EventUpdate, user: CurrentUser, session
     for name, value in checked.items():
         setattr(event, name, value)
     commit_or_409(session)
-    attach_free_seats(session, [event])
-    return event
+    return load_for_read(session, event_id)
 
 
 @router.delete(
     "/{event_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=NOT_FOUND,
+    responses={**NOT_FOUND, **FORBIDDEN},
     summary="Удалить мероприятие",
 )
 def delete_event(event_id: int, user: CurrentUser, session: SessionDep):

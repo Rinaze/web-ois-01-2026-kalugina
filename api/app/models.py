@@ -12,7 +12,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ExcludeConstraint, JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, query_expression, relationship
 
 from app.db import Base
 
@@ -130,6 +130,8 @@ class Event(Base):
     author: Mapped[User] = relationship()
     tags: Mapped[list[Tag]] = relationship(secondary=event_tags, back_populates="events")
 
+    free_seats: Mapped[int | None] = query_expression()
+
     def __str__(self) -> str:
         return self.title
 
@@ -183,7 +185,7 @@ class AuditLog(Base):
 
 
 class AuthSession(Base):
-    __tablename__ = "session"
+    __tablename__ = "sessions"
 
     id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
     token_hash: Mapped[str] = mapped_column(unique=True)

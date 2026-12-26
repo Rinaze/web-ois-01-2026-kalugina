@@ -4,8 +4,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, fiel
 class Club(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int = Field(examples=[1])
-    name: str = Field(examples=["IT-клуб"])
+    id: int
+    name: str
 
 
 class ClubCreate(BaseModel):
@@ -56,10 +56,8 @@ class Room(BaseModel):
 
 
 class EventBase(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     title: str = Field(min_length=3, max_length=200, examples=["Как устроен поиск Яндекса"])
-    description: str = Field(default="", max_length=5000, examples=["Лекция о поиске"])
+    description: str = Field(default="", max_length=5000)
     club_id: int = Field(examples=[1])
     room_id: int = Field(examples=[1])
     starts_at: AwareDatetime = Field(examples=["2026-11-27T18:00:00+07:00"])
@@ -79,17 +77,22 @@ class EventCreate(EventBase):
 class EventUpdate(BaseModel):
     """Все поля необязательны: меняется только то, что прислали."""
 
-    title: str | None = Field(default=None, min_length=3, max_length=200, examples=["Новый заголовок"])
-    description: str | None = Field(default=None, max_length=5000, examples=["Обновлённое описание"])
-    room_id: int | None = Field(default=None, examples=[2])
-    starts_at: AwareDatetime | None = Field(default=None, examples=["2026-11-27T18:30:00+07:00"])
-    ends_at: AwareDatetime | None = Field(default=None, examples=["2026-11-27T20:30:00+07:00"])
-    capacity: int | None = Field(default=None, gt=0, le=1000, examples=[25])
+    title: str | None = Field(default=None, min_length=3, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    room_id: int | None = None
+    starts_at: AwareDatetime | None = None
+    ends_at: AwareDatetime | None = None
+    capacity: int | None = Field(default=None, gt=0, le=1000)
 
 
 class EventRead(EventBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
-    free_seats: int = Field(examples=[38])
+    status: str = Field(examples=["published"])
+    club: Club
+    room: Room
+    free_seats: int = Field(examples=[12], description="Лимит минус активные записи")
 
 
 class EventPage(BaseModel):
@@ -97,10 +100,6 @@ class EventPage(BaseModel):
     total: int
     page: int
     size: int
-
-
-class ErrorResponse(BaseModel):
-    detail: str = Field(examples=["Мероприятие не найдено"])
 
 
 class RegistrationRead(BaseModel):
@@ -119,7 +118,6 @@ class Participant(BaseModel):
     email: str
     created_at: AwareDatetime
 
-
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -128,16 +126,19 @@ class UserRead(BaseModel):
     full_name: str
     role: str
 
-
 class RegisterRequest(BaseModel):
     email: EmailStr = Field(examples=["new.student@tsu.ru"])
-    full_name: str = Field(min_length=2, max_length=200, examples=["Иванов Иван"])
-    password: str = Field(min_length=15, max_length=128, examples=["correct password"])
+    full_name: str = Field(min_length=2, max_length=200, examples=["Мария Новикова"])
+    password: str = Field(min_length=15, max_length=128, examples=["correct horse battery"])
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(examples=["new.student@tsu.ru"])
-    password: str = Field(examples=["correct password"])
+    email: str = Field(examples=["anna@web-ois.local"])
+    password: str = Field(examples=["webois-demo"])
+
+
+class ErrorResponse(BaseModel):
+    detail: str = Field(examples=["Мероприятие не найдено"])
 
 
 class MyRegistration(BaseModel):
