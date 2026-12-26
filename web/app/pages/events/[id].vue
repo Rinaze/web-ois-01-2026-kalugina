@@ -23,6 +23,11 @@ const STATUS: Record<string, string> = {
 }
 
 const user = useUser()
+const liveSeats = useLiveSeats()
+const liveStatus = computed(() => {
+  const e = event.value
+  return e ? (liveSeats.value[e.id]?.status ?? e.status) : ''
+})
 const canManage = computed(() => {
   const u = user.value
   if (!u || !event.value) return false
@@ -68,14 +73,13 @@ useSeoMeta({
       <dt>Где</dt>
       <dd>{{ event.room?.name }}, {{ event.room?.building }}</dd>
       <dt>Места</dt>
-      <dd class="seats" :class="{ 'seats--none': event.free_seats <= 0 }">
-        {{ seatsLabel(event.free_seats) }} из {{ event.capacity }}
-      </dd>
+      <dd><SeatsLabel :event="event" show-capacity /></dd>
     </dl>
 
     <p class="event__description">{{ event.description }}</p>
 
-    <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
+    <LiveViewers :event-id="event.id" />
+    <RegisterButton v-if="liveStatus === 'published'" :event="event" @changed="refresh()" />
     <EventParticipants v-if="canManage" :event-id="event.id" />
   </article>
 </template>

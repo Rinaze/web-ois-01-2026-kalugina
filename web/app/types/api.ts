@@ -57,3 +57,14 @@ export interface MyRegistration {
   club: Club
   room: Room
 }
+
+export interface SeatsUpdate {
+  event_id: number
+  free_seats: number
+  status: string
+}
+
+export interface ViewersUpdate {
+  event_id: number
+  viewers: number
+}
