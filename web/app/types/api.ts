@@ -42,6 +42,12 @@ export interface User {
   clubs: Club[]
 }
 
+export interface Participant {
+  user_id: number
+  full_name: string
+  created_at: string
+}
+
 export interface MyRegistration {
   registration_id: number
   event_id: number

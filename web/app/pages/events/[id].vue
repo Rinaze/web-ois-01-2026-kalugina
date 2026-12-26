@@ -22,6 +22,13 @@ const STATUS: Record<string, string> = {
   cancelled: 'Отменено',
 }
 
+const user = useUser()
+const canManage = computed(() => {
+  const u = user.value
+  if (!u || !event.value) return false
+  return u.role === 'admin' || (u.role === 'organizer' && u.clubs.some(c => c.id === event.value!.club_id))
+})
+
 const when = computed(() =>
     event.value ? `${formatDate(event.value.starts_at)}, ${formatTimeRange(event.value.starts_at, event.value.ends_at)}` : '',
 )
@@ -50,6 +57,9 @@ useSeoMeta({
   <article v-if="event" class="event">
     <NuxtLink to="/" class="back">← Вся афиша</NuxtLink>
     <p class="card__club">{{ event.club?.name }}</p>
+    <div class="event__actions">
+      <NuxtLink v-if="canManage" :to="`/events/${event.id}/edit`" class="button button--ghost">Изменить</NuxtLink>
+    </div>
     <h1>{{ event.title }}</h1>
 
     <dl class="facts">
@@ -66,5 +76,6 @@ useSeoMeta({
     <p class="event__description">{{ event.description }}</p>
 
     <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
+    <EventParticipants v-if="canManage" :event-id="event.id" />
   </article>
 </template>
