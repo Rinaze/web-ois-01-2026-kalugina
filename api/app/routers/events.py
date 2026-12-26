@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import SessionDep, violated_constraint
-from app.models import Club, Event, Room
+from app.models import Club, Event, Registration, Room
 from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
@@ -59,6 +59,24 @@ def check_business_rules(session: Session, data: dict, event_id: int | None = No
             f"Аудитория «{room.name}» занята: {other.title}, {start:%d.%m %H:%M}–{end:%H:%M}",
         )
     return club
+
+
+def attach_free_seats(session: Session, events: list[Event]) -> list[Event]:
+    """Считает свободные места всем мероприятиям страницы одним запросом — без N+1."""
+    if not events:
+        return events
+    rows = session.execute(
+        select(Registration.event_id, func.count())
+        .where(
+            Registration.event_id.in_([event.id for event in events]),
+            Registration.status == "active",
+        )
+        .group_by(Registration.event_id)
+    ).all()
+    taken = dict(rows)
+    for event in events:
+        event.free_seats = event.capacity - taken.get(event.id, 0)
+    return events
 
 
 def commit_or_409(session: Session) -> None:
@@ -124,12 +142,15 @@ def list_events(
     items = session.scalars(
         query.order_by(Event.starts_at, Event.id).offset((page - 1) * size).limit(size)
     ).all()
+    attach_free_seats(session, items)
     return {"items": items, "total": total, "page": page, "size": size}
 
 
 @router.get("/{event_id}", response_model=EventRead, responses=NOT_FOUND, summary="Одно мероприятие")
 def get_event(event_id: int, session: SessionDep):
-    return get_event_or_404(session, event_id)
+    event = get_event_or_404(session, event_id)
+    attach_free_seats(session, [event])
+    return event
 
 
 @router.post(
@@ -150,6 +171,7 @@ def create_event(payload: EventCreate, session: SessionDep):
     event = Event(**data, author=club.organizers[0])
     session.add(event)
     commit_or_409(session)
+    event.free_seats = event.capacity
     return event
 
 
@@ -173,6 +195,7 @@ def update_event(event_id: int, payload: EventUpdate, session: SessionDep):
     for name, value in checked.items():
         setattr(event, name, value)
     commit_or_409(session)
+    attach_free_seats(session, [event])
     return event
 
 
