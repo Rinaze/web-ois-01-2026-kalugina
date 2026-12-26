@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pydantic import ValidationError
 
 from app.auth import can_manage, ensure_can_manage
+from app.domain_events import SeatsChanged, EventRescheduled
 from app.errors import NotFound, Conflict, Invalid
 from app.models import Event, User, Club
 from app.schemas import EventCreate
@@ -104,8 +105,13 @@ class EventService:
         except ValidationError as exc:
             raise Invalid(exc.errors(include_url=False, include_context=False, include_input=False)) from exc
         self.check_rules(checked, event_id=event_id)
+        before = (event.starts_at, event.ends_at, event.capacity)
         for name, value in checked.items():
             setattr(event, name, value)
+        if (event.starts_at, event.ends_at) != before[:2]:
+            self.uow.record(EventRescheduled(event_id, event.starts_at, event.ends_at))
+        if event.capacity != before[2]:
+            self.uow.record(SeatsChanged(event_id))
         self.uow.commit()
         return self.uow.events.get_for_read(event_id)
 

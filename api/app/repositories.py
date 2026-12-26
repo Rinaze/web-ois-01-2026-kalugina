@@ -4,7 +4,7 @@ from typing import Any
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session, selectinload, with_expression
 
-from app.models import Club, Room, Registration, Event, User, FREE_SEATS
+from app.models import Club, Room, Registration, Event, User, OutboxMessage, FREE_SEATS
 
 FOR_READ = (
     selectinload(Event.club),
@@ -132,3 +132,22 @@ class UserRepository:
 
     def add(self, user: User) -> None:
         self.session.add(user)
+
+
+class OutboxRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def add(self, *, kind: str, recipient: str, subject: str, body: str, event_id: int | None = None) -> None:
+        self.session.add(OutboxMessage(kind=kind, recipient=recipient, subject=subject, body=body, event_id=event_id))
+
+    def take_pending(self, limit: int, max_attempts: int, skip_locked: bool = True) -> list[OutboxMessage]:
+        return list(
+            self.session.scalars(
+                select(OutboxMessage)
+                .where(OutboxMessage.sent_at.is_(None), OutboxMessage.attempts < max_attempts)
+                .order_by(OutboxMessage.id)
+                .limit(limit)
+                .with_for_update(skip_locked=skip_locked)
+            )
+        )

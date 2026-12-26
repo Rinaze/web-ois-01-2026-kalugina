@@ -3,6 +3,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 
 from app.auth import ensure_can_manage
+from app.domain_events import SeatsChanged
 from app.errors import Conflict, NotFound
 from app.models import Registration, User
 from app.uow import UnitOfWork
@@ -40,7 +41,7 @@ class RegistrationService:
 
         registration = Registration(event_id=event_id, user_id=user.id)
         self.uow.registrations.add(registration)
-        self.uow.flush()
+        self.uow.record(SeatsChanged(event_id))
         self.uow.commit()
         logger.info("Запись: мероприятие %s, пользователь %s", event_id, user.id,
                     extra={"action": "register", "event_id": event_id, "user_id": user.id})
@@ -56,7 +57,7 @@ class RegistrationService:
                                "event_id": event_id, "user_id": user.id})
             raise Conflict("Мероприятие уже началось — отменить запись нельзя")
         registration.status = "cancelled"
-        self.uow.flush()
+        self.uow.record(SeatsChanged(event_id))
         self.uow.commit()
         logger.info("Отмена записи: мероприятие %s, пользователь %s", event_id, user.id,
                     extra={"action": "cancel", "event_id": event_id, "user_id": user.id})

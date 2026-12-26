@@ -78,6 +78,15 @@ class FakeRegistrationRepository:
         raise NotImplementedError
 
 
+class FakeOutboxRepository:
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+
+    def add(self, *, kind: str, recipient: str, subject: str, body: str, event_id: int | None = None) -> None:
+        self.rows.append({"kind": kind, "recipient": recipient, "subject": subject,
+                          "body": body, "event_id": event_id})
+
+
 class FakeUnitOfWork:
     """Подмена UnitOfWork: репозитории в памяти, commit/flush — no-op."""
 
@@ -91,13 +100,21 @@ class FakeUnitOfWork:
         self.catalog = FakeCatalogRepository(clubs, rooms)
         self.events = FakeEventRepository(events)
         self.registrations = FakeRegistrationRepository()
+        self.outbox = FakeOutboxRepository()
+        self.recorded: list = []
+        self.dispatched: list = []
         self.commits = 0
+
+    def record(self, event) -> None:
+        self.recorded.append(event)
 
     def flush(self) -> None:
         pass
 
     def commit(self) -> None:
         self.commits += 1
+        self.dispatched.extend(self.recorded)
+        self.recorded.clear()
 
 
 def make_club(club_id: int = 1, name: str = "IT") -> Club:
