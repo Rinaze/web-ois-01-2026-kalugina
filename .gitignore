@@ -24,3 +24,7 @@ dist/
 Thumbs.db
 *.egg-info/
 build/
+
+# coverage
+.coverage
+api/.coverage
