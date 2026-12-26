@@ -1,8 +1,3 @@
-"""Хранилище в памяти.
-
-Данные живут, пока работает процесс: перезапуск сервера возвращает всё к начальному
-состоянию. Это временная замена базы данных.
-"""
 from datetime import datetime, timedelta, timezone
 from itertools import count
 

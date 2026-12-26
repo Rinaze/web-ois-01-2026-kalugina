@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, status
@@ -11,6 +12,7 @@ from app.schemas import ErrorResponse, Participant, RegistrationRead
 from app.live import notify_seats
 
 router = APIRouter(prefix="/api/events/{event_id}/registrations", tags=["Записи"])
+logger = logging.getLogger("app.registrations")
 
 UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Не выполнен вход"}}
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "Мероприятие не найдено"}}
@@ -43,6 +45,8 @@ def register(event_id: int, user: CurrentUser, session: SessionDep):
     if session.scalar(active.where(Registration.user_id == user.id)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Вы уже записаны на это мероприятие")
     if session.scalar(active) >= event.capacity:
+        logger.info("Нет мест: мероприятие %s, пользователь %s", event_id, user.id,
+                    extra={"action": "register_rejected", "event_id": event_id, "user_id": user.id})
         raise HTTPException(status.HTTP_409_CONFLICT, "Свободных мест нет")
 
     registration = Registration(event_id=event_id, user_id=user.id)
@@ -55,6 +59,8 @@ def register(event_id: int, user: CurrentUser, session: SessionDep):
         if violated_constraint(exc) == "registrations_one_active":
             raise HTTPException(status.HTTP_409_CONFLICT, "Вы уже записаны на это мероприятие") from exc
         raise
+    logger.info("Запись: мероприятие %s, пользователь %s", event_id, user.id,
+                extra={"action": "register", "event_id": event_id, "user_id": user.id})
     return registration
 
 
@@ -110,3 +116,5 @@ def cancel_my_registration(event_id: int, user: CurrentUser, session: SessionDep
     registration.status = "cancelled"
     notify_seats(session, event_id)
     session.commit()
+    logger.info("Отмена записи: мероприятие %s, пользователь %s", event_id, user.id,
+                extra={"action": "cancel", "event_id": event_id, "user_id": user.id})

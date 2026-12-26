@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/auth", tags=["Вход"])
 UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Не выполнен вход"}}
 
 @router.post(
-    "/resister",
+    "/register",
     response_model=UserRead,
     status_code=status.HTTP_201_CREATED,
     responses={409: {"model": ErrorResponse, "description": "Email уже зарегистрирован"}},
@@ -46,7 +46,6 @@ def register(payload: RegisterRequest, session: SessionDep):
 @router.post(
     "/login",
     response_model=UserRead,
-    status_code=status.HTTP_201_CREATED,
     responses={401: {"model": ErrorResponse, "description": "Неверный логин или пароль"}},
     summary="Вход",
 )
@@ -81,7 +80,7 @@ def login(payload: LoginRequest, response: Response, session: SessionDep):
     return user
 
 @router.post(
-    "/loguot",
+    "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=UNAUTHORIZED,
     summary="Выход"

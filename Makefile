@@ -59,6 +59,13 @@ db-seed:
 
 db-reset: db-drop migrate db-seed
 
+# TESTS
+
+TEST_DB_URL := postgresql+psycopg://webois:webois@db:5432/webois_test
+
+test:
+	docker compose exec -e DATABASE_URL=$(TEST_DB_URL) -e ENVIRONMENT=test api pytest $(a)
+
 # FRONT
 
 web-deps:

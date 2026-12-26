@@ -1,4 +1,5 @@
 from datetime import date, datetime, time, timedelta, timezone
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -13,6 +14,7 @@ from app.models import FREE_SEATS, Club, Event, Room
 from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
+logger = logging.getLogger("app.events")
 
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "Мероприятие не найдено"}}
 CONFLICT = {409: {"model": ErrorResponse, "description": "Нарушено бизнес-правило (BR-1, BR-6)"}}
@@ -137,6 +139,8 @@ def create_event(payload: EventCreate, user: CurrentUser, session: SessionDep):
     event = Event(**data, author=user)
     session.add(event)
     commit_or_409(session)
+    logger.info("Создано мероприятие %s «%s», клуб %s", event.id, event.title, club.id,
+                extra={"action": "event_created", "event_id": event.id, "club_id": club.id, "user_id": user.id})
     return load_for_read(session, event.id)
 
 

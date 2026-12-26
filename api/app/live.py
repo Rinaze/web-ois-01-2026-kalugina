@@ -11,7 +11,7 @@ from app.db import DATABASE_URL
 from app.models import FREE_SEATS, Event
 
 CHANNEL = "seats"
-logger= logging.getLogger("app.live")
+logger = logging.getLogger("app.live")
 
 LISTEN_DSN = make_url(DATABASE_URL).set(drivername="postgresql").render_as_string(hide_password=False)
 
@@ -58,16 +58,15 @@ class SeatsHub:
                 self._subscriptions.discard(subscription)
 
     async def listen(self) -> None:
-        """Одно соединение LISTEN на весь процесс. Оборвалось — через 2 секунды заново."""
         while True:
             try:
                 async with await psycopg.AsyncConnection.connect(LISTEN_DSN, autocommit=True) as conn:
                     await conn.execute(f"LISTEN {CHANNEL}")
-                    logger.info("live: слушаю канал %s", CHANNEL)
+                    logger.info("Слушаю канал %s", CHANNEL)
                     async for notify in conn.notifies():
                         self.publish(notify.payload)
             except psycopg.OperationalError as exc:
-                logger.warning("live: нет соединения с базой (%s), повтор через 2 с", exc)
+                logger.warning("Нет соединения с базой (%s), повтор через 2 с", exc)
                 await asyncio.sleep(2)
 
 hub = SeatsHub()

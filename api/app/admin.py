@@ -1,5 +1,4 @@
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI
@@ -14,8 +13,9 @@ from wtforms import SelectField
 from app.db import SessionLocal, engine
 from app.models import AuthSession, Club, Event, Registration, Room, User
 from app.security import SESSION_TTL, new_session_token, token_digest, verify_password
+from app.settings import settings
 
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-not-a-secret")
+SECRET_KEY = settings.secret_key
 
 TOMSK = timezone(timedelta(hours=7))
 STATUSES = [
@@ -28,7 +28,6 @@ ROLES = [("student", "студент"), ("organizer", "организатор"),
 
 audit_log = logging.getLogger("sqladmin.audit")
 audit_log.setLevel(logging.INFO)
-audit_log.addHandler(logging.StreamHandler())
 
 
 class AdminAuth(AuthenticationBackend):

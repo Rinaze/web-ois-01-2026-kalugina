@@ -71,7 +71,7 @@ class Room(Base):
     id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
     building: Mapped[str]
-    capacity: Mapped[int] = mapped_column(Integer)  # integer, а не bigint: число мест
+    capacity: Mapped[int] = mapped_column(Integer)
 
     def __str__(self) -> str:
         return self.name
