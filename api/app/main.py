@@ -1,15 +1,24 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 
 from app.live import hub
 from app.logs import RequestLogMiddleware, setup_logging
 from app.routers import auth, registrations, catalog, events, me, system, live
 from app.admin import setup_admin
 from app.settings import settings
+from app.errors import Conflict, DomainError, Forbidden, Invalid, NotFound
 
 setup_logging(settings)
+
+HTTP_STATUS = {
+    NotFound: status.HTTP_404_NOT_FOUND,
+    Forbidden: status.HTTP_403_FORBIDDEN,
+    Conflict: status.HTTP_409_CONFLICT,
+    Invalid: status.HTTP_422_UNPROCESSABLE_CONTENT
+}
 
 TAGS = [
     {"name": "Мероприятия", "description": "Афиша: создание, просмотр, изменение и удаление."},
@@ -19,6 +28,10 @@ TAGS = [
     {"name": "Справочники", "description": "Клубы и аудитории."},
     {"name": "Служебное", "description": "Проверка, что сервис жив."},
 ]
+
+async def domain_error(requset: Request, exc: DomainError) -> JSONResponse:
+    code = next(code for kind, code in HTTP_STATUS.items() if isinstance(exc, kind))
+    return JSONResponse({ "detail": exc.detail }, status_code=code)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

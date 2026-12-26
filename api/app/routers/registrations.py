@@ -1,18 +1,13 @@
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, status
 
-from app.auth import CurrentUser, ensure_can_manage
-from app.db import SessionDep, violated_constraint
-from app.models import Event, Registration, User
+from app.auth import CurrentUser
+from app.deps import RegistrationServiceDep
 from app.schemas import ErrorResponse, Participant, RegistrationRead
-from app.live import notify_seats
 
 router = APIRouter(prefix="/api/events/{event_id}/registrations", tags=["Записи"])
-logger = logging.getLogger("app.registrations")
 
 UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Не выполнен вход"}}
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "Мероприятие не найдено"}}
@@ -29,39 +24,8 @@ NOT_FOUND = {404: {"model": ErrorResponse, "description": "Мероприяти�
     },
     summary="Записаться на мероприятие",
 )
-def register(event_id: int, user: CurrentUser, session: SessionDep):
-    event = session.get(Event, event_id, with_for_update=True)
-    if event is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
-
-    if event.status != "published":
-        raise HTTPException(status.HTTP_409_CONFLICT, "Запись открыта только на опубликованные мероприятия")
-    if event.starts_at <= datetime.now(timezone.utc):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Мероприятие уже началось")
-
-    active = select(func.count()).select_from(Registration).where(
-        Registration.event_id == event_id, Registration.status == "active"
-    )
-    if session.scalar(active.where(Registration.user_id == user.id)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Вы уже записаны на это мероприятие")
-    if session.scalar(active) >= event.capacity:
-        logger.info("Нет мест: мероприятие %s, пользователь %s", event_id, user.id,
-                    extra={"action": "register_rejected", "event_id": event_id, "user_id": user.id})
-        raise HTTPException(status.HTTP_409_CONFLICT, "Свободных мест нет")
-
-    registration = Registration(event_id=event_id, user_id=user.id)
-    session.add(registration)
-    try:
-        notify_seats(session, event_id)
-        session.commit()
-    except IntegrityError as exc:
-        session.rollback()
-        if violated_constraint(exc) == "registrations_one_active":
-            raise HTTPException(status.HTTP_409_CONFLICT, "Вы уже записаны на это мероприятие") from exc
-        raise
-    logger.info("Запись: мероприятие %s, пользователь %s", event_id, user.id,
-                extra={"action": "register", "event_id": event_id, "user_id": user.id})
-    return registration
+def register(event_id: int, user: CurrentUser, service: RegistrationServiceDep):
+    return service.register(user, event_id)
 
 
 @router.get(
@@ -74,22 +38,8 @@ def register(event_id: int, user: CurrentUser, session: SessionDep):
     },
     summary="Участники мероприятия",
 )
-def list_participants(event_id: int, user: CurrentUser, session: SessionDep):
-    event = session.get(Event, event_id)
-    if event is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
-    ensure_can_manage(user, event.club)
-
-    rows = session.execute(
-        select(Registration, User)
-        .join(User, User.id == Registration.user_id)
-        .where(Registration.event_id == event_id, Registration.status == "active")
-        .order_by(Registration.created_at)
-    ).all()
-    return [
-        {"user_id": u.id, "full_name": u.full_name, "email": u.email, "created_at": r.created_at}
-        for r, u in rows
-    ]
+def list_participants(event_id: int, user: CurrentUser, service: RegistrationServiceDep):
+    return service.participants(user, event_id)
 
 @router.delete(
     "/me",
@@ -101,20 +51,5 @@ def list_participants(event_id: int, user: CurrentUser, session: SessionDep):
     },
     summary="Отменить свою запись",
 )
-def cancel_my_registration(event_id: int, user: CurrentUser, session: SessionDep):
-    registration = session.scalars(
-        select(Registration).where(
-            Registration.event_id == event_id,
-            Registration.user_id == user.id,
-            Registration.status == "active",
-            )
-    ).first()
-    if registration is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Вы не записаны на это мероприятие")
-    if registration.event.starts_at <= datetime.now(timezone.utc):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Мероприятие уже началось — отменить запись нельзя")
-    registration.status = "cancelled"
-    notify_seats(session, event_id)
-    session.commit()
-    logger.info("Отмена записи: мероприятие %s, пользователь %s", event_id, user.id,
-                extra={"action": "cancel", "event_id": event_id, "user_id": user.id})
+def cancel_my_registration(event_id: int, user: CurrentUser, service: RegistrationServiceDep):
+    service.cancel(user, event_id)
