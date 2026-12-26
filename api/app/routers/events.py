@@ -7,9 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, with_expression
 
-from app.auth import CurrentUser, ensure_can_manage
+from app.auth import CurrentUser, OptionalUser, ensure_can_manage
 from app.db import SessionDep, violated_constraint
-from app.models import Club, Event, Registration, Room
+from app.models import Club, Event, Registration, Room, User
 from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
@@ -151,9 +151,17 @@ def list_events(
     return {"items": items, "total": total, "page": page, "size": size}
 
 
+def can_manage(user: User, club: Club) -> bool:
+    return user.role == "admin" or (user.role == "organizer" and club in user.clubs)
+
+
 @router.get("/{event_id}", response_model=EventRead, responses=NOT_FOUND, summary="Одно мероприятие")
-def get_event(event_id: int, session: SessionDep):
-    return load_for_read(session, event_id)
+def get_event(event_id: int, user: OptionalUser, session: SessionDep):
+    """BR-9: неопубликованное мероприятие видят только организаторы его клуба и администратор."""
+    event = load_for_read(session, event_id)
+    if event.status != "published" and not (user is not None and can_manage(user, event.club)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
+    return event
 
 
 @router.post(

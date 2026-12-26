@@ -2,17 +2,32 @@
 import type { Club, EventPage } from '~/types/api'
 
 const PAGE_SIZE = 6
+const TOMSK = 'Asia/Tomsk'
 
 const route = useRoute()
 const config = useRuntimeConfig()
 
 const clubId = computed(() => Number(route.query.club) || undefined)
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
+const days = computed(() => (route.query.days === '7' ? 7 : undefined))
+
+function tomskToday(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TOMSK }).format(new Date())
+}
+
+function addDays(iso: string, n: number): string {
+  const date = new Date(`${iso}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + n)
+  return date.toISOString().slice(0, 10)
+}
+
+const dateFrom = computed(() => (days.value ? tomskToday() : undefined))
+const dateTo = computed(() => (days.value ? addDays(tomskToday(), 7) : undefined))
 
 const { data: clubs } = await useFetch<Club[]>('/api/clubs')
 
 const { data: afisha, error } = await useFetch<EventPage>('/api/events', {
-  query: { club_id: clubId, page, size: PAGE_SIZE },
+  query: { club_id: clubId, page, size: PAGE_SIZE, date_from: dateFrom, date_to: dateTo },
 })
 
 if (error.value) {
@@ -21,9 +36,10 @@ if (error.value) {
 
 const pages = computed(() => Math.ceil((afisha.value?.total ?? 0) / PAGE_SIZE))
 
-function afishaLink(club?: number, toPage = 1) {
+function afishaLink(club?: number, toPage = 1, withDays: number | undefined = days.value) {
   const query: Record<string, string> = {}
   if (club) query.club = String(club)
+  if (withDays) query.days = String(withDays)
   if (toPage > 1) query.page = String(toPage)
   return { path: '/', query }
 }
@@ -59,6 +75,11 @@ useSeoMeta({
       </NuxtLink>
     </nav>
 
+    <nav class="filters" aria-label="Даты">
+      <NuxtLink :to="afishaLink(clubId, 1, 0)" class="chip" :class="{ 'chip--active': !days }">Все даты</NuxtLink>
+      <NuxtLink :to="afishaLink(clubId, 1, 7)" class="chip" :class="{ 'chip--active': days === 7 }">Ближайшие 7 дней</NuxtLink>
+    </nav>
+
     <p v-if="!afisha?.items.length" class="empty">Здесь пока пусто — загляните позже.</p>
 
     <div v-else class="grid">
@@ -66,9 +87,9 @@ useSeoMeta({
     </div>
 
     <nav v-if="pages > 1" class="pager" aria-label="Страницы">
-      <NuxtLink v-if="page > 1" :to="afishaLink(clubId, page - 1)">← Раньше</NuxtLink>
+      <NuxtLink v-if="page > 1" :to="afishaLink(clubId, page - 1, days)">← Раньше</NuxtLink>
       <span>Страница {{ page }} из {{ pages }}</span>
-      <NuxtLink v-if="page < pages" :to="afishaLink(clubId, page + 1)">Позже →</NuxtLink>
+      <NuxtLink v-if="page < pages" :to="afishaLink(clubId, page + 1, days)">Позже →</NuxtLink>
     </nav>
   </div>
 </template>

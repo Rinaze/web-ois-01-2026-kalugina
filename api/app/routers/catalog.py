@@ -68,6 +68,19 @@ def get_club(club_id: int, session: SessionDep):
     return club
 
 
+@router.get(
+    "/clubs/slug/{slug}",
+    response_model=Club,
+    responses={404: {"model": ErrorResponse, "description": "Клуб не найден"}},
+    summary="Клуб по адресу",
+)
+def get_club_by_slug(slug: str, session: SessionDep):
+    club = session.scalars(select(ClubModel).where(ClubModel.slug == slug)).first()
+    if club is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Клуб не найден")
+    return club
+
+
 @router.post(
     "/clubs",
     response_model=Club,
@@ -92,7 +105,7 @@ def create_club(payload: ClubCreate, session: SessionDep):
             detail=f"Клуб с названием «{payload.name}» уже существует",
         )
 
-    club = ClubModel(name=payload.name, slug=_unique_slug(session, payload.name))
+    club = ClubModel(name=payload.name, slug=_unique_slug(session, payload.name), description="")
     session.add(club)
     try:
         session.commit()
