@@ -12,9 +12,12 @@ from starlette.responses import RedirectResponse
 from wtforms import SelectField
 
 from app.db import SessionLocal, engine
+from app.errors import Conflict, DomainError
 from app.models import AuditLog, AuthSession, Club, Event, Registration, Room, User
 from app.security import SESSION_TTL, new_session_token, token_digest, verify_password
+from app.services.events import EventService
 from app.settings import settings
+from app.uow import UnitOfWork
 
 SECRET_KEY = settings.secret_key
 
@@ -133,24 +136,39 @@ class EventAdmin(ModelView, model=Event):
             )
         )
 
+    async def on_model_change(self, data: dict, model: Event, is_created: bool, request: Request) -> None:
+        fields = {
+            "club_id": int(data["club"]),
+            "room_id": int(data["room"]),
+            "starts_at": data["starts_at"],
+            "ends_at": data["ends_at"],
+            "capacity": data["capacity"],
+        }
+        with SessionLocal() as session:
+            EventService(UnitOfWork(session)).check_rules(fields, event_id=None if is_created else model.id)
+        becomes_published = data.get("status") == "published" and (
+            is_created or getattr(model, "status", None) != "published"
+        )
+        if becomes_published:
+            starts_at = fields["starts_at"]
+            if starts_at.tzinfo is None:
+                starts_at = starts_at.replace(tzinfo=timezone.utc)
+            if starts_at <= datetime.now(timezone.utc):
+                raise Conflict("Нельзя опубликовать мероприятие, которое уже началось (BR-11)")
+
     async def _set_status(self, request: Request, new_status: str) -> RedirectResponse:
         pks = [pk for pk in request.query_params.get("pks", "").split(",") if pk]
         done = 0
-        with SessionLocal() as session:
-            for pk in pks:
-                event = session.get(Event, int(pk))
-                if event is None or event.status != "pending":
+        for pk in pks:
+            with SessionLocal() as session:
+                try:
+                    event = EventService(UnitOfWork(session)).moderate(int(pk), new_status)
+                except DomainError as exc:
+                    Flash.error(request, f"Мероприятие {pk}: {exc.detail}")
                     continue
-                if new_status == "rejected" and not (event.reject_reason or "").strip():
-                    Flash.error(
-                        request,
-                        f"«{event.title}»: отклонить можно только с заполненной причиной (reject_reason)",
-                    )
-                    continue
-                event.status = new_status
                 self._audit(session, request, "publish" if new_status == "published" else "reject", event)
+                session.commit()
                 done += 1
-            session.commit()
         if done:
             Flash.success(request, f"Обновлено мероприятий: {done}")
         return RedirectResponse(request.url_for("admin:list", identity=self.identity), status_code=302)

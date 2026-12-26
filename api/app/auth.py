@@ -5,6 +5,7 @@ from fastapi import Request, HTTPException, status, Depends
 from sqlalchemy import select
 
 from app.db import SessionDep
+from app.errors import Forbidden
 from app.models import User, AuthSession, Club
 from app.security import SESSION_COOKIE, token_digest
 
@@ -41,4 +42,4 @@ def can_manage(user: User | None, club: Club) -> bool:
 def ensure_can_manage(user: User, club: Club) -> None:
     if can_manage(user, club):
         return
-    raise HTTPException(status.HTTP_403_FORBIDDEN, f"Вы не организатор клуба «{club.name}»")
+    raise Forbidden(f"Вы не организатор клуба «{club.name}»")
