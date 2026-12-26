@@ -1,4 +1,5 @@
 import math
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, status, HTTPException, Response, Request
@@ -18,6 +19,7 @@ from app.security import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Вход"])
+logger = logging.getLogger("app.auth")
 
 UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Не выполнен вход"}}
 
@@ -70,7 +72,6 @@ def _record_failed_attempt(session, email: str) -> None:
 @router.post(
     "/login",
     response_model=UserRead,
-    status_code=status.HTTP_201_CREATED,
     responses={
         401: {"model": ErrorResponse, "description": "Неверный логин или пароль"},
         429: {"model": ErrorResponse, "description": "Слишком много попыток входа"},
@@ -92,9 +93,13 @@ def login(payload: LoginRequest, response: Response, session: SessionDep):
     ).first()
     if not verify_password(user.password_hash if user else None, payload.password):
         _record_failed_attempt(session, email)
+        logger.warning("Неудачный вход: %s", email,
+                       extra={"action": "login_failed", "email": email})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный email или пароль")
     if not user.is_active:
         _record_failed_attempt(session, email)
+        logger.warning("Неудачный вход: %s", email,
+                       extra={"action": "login_failed", "email": email})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный email или пароль")
 
     token = new_session_token()

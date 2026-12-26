@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
         method: 'POST',
         body: { email: body.email, password: body.password },
     })
-    if (login.status !== 201) {
+    if (login.status !== 200) {
         setResponseStatus(event, login.status)
         return login.data
     }

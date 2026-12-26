@@ -1,4 +1,3 @@
-import os
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Annotated
@@ -7,12 +6,11 @@ from fastapi import Depends
 from sqlalchemy import BigInteger, DateTime, MetaData, Text, create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from app.settings import settings
 
-DATABASE_URL = os.environ.get(
-    "DATABASE_URL", "postgresql+psycopg://webois:webois@localhost:5433/webois"
-)
+DATABASE_URL = settings.database_url
 
-engine = create_engine(DATABASE_URL, echo=os.environ.get("SQL_ECHO") == "1")
+engine = create_engine(DATABASE_URL)
 
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 

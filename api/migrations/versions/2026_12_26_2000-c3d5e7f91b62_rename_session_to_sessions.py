@@ -20,9 +20,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
-    op.alter_table('session', new_table_name='sessions')
+    op.rename_table('session', 'sessions')
 
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.alter_table('sessions', new_table_name='session')
+    op.rename_table('sessions', 'session')
