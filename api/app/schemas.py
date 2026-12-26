@@ -1,9 +1,45 @@
-from pydantic import AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Club(BaseModel):
-    id: int
-    name: str
+    id: int = Field(examples=[1])
+    name: str = Field(examples=["IT-клуб"])
+
+
+class ClubCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(
+        min_length=2,
+        max_length=100,
+        description="Название клуба (от 2 до 100 символов, пробелы по краям обрезаются)",
+        examples=["Клуб настольных игр"],
+    )
+
+    @field_validator("name")
+    @classmethod
+    def validate_name_not_blank(cls, value: str) -> str:
+        if not value:
+            raise ValueError("Название клуба не может быть пустым")
+        return value
+
+
+class ClubUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(
+        min_length=2,
+        max_length=100,
+        description="Новое название клуба (от 2 до 100 символов, пробелы по краям обрезаются)",
+        examples=["IT-клуб и алгоритмы"],
+    )
+
+    @field_validator("name")
+    @classmethod
+    def validate_name_not_blank(cls, value: str) -> str:
+        if not value:
+            raise ValueError("Название клуба не может быть пустым")
+        return value
 
 
 class Room(BaseModel):
@@ -15,7 +51,7 @@ class Room(BaseModel):
 
 class EventBase(BaseModel):
     title: str = Field(min_length=3, max_length=200, examples=["Как устроен поиск Яндекса"])
-    description: str = Field(default="", max_length=5000)
+    description: str = Field(default="", max_length=5000, examples=["Лекция о поиске"])
     club_id: int = Field(examples=[1])
     room_id: int = Field(examples=[1])
     starts_at: AwareDatetime = Field(examples=["2026-11-27T18:00:00+07:00"])
@@ -35,12 +71,12 @@ class EventCreate(EventBase):
 class EventUpdate(BaseModel):
     """Все поля необязательны: меняется только то, что прислали."""
 
-    title: str | None = Field(default=None, min_length=3, max_length=200)
-    description: str | None = Field(default=None, max_length=5000)
-    room_id: int | None = None
-    starts_at: AwareDatetime | None = None
-    ends_at: AwareDatetime | None = None
-    capacity: int | None = Field(default=None, gt=0, le=1000)
+    title: str | None = Field(default=None, min_length=3, max_length=200, examples=["Новый заголовок"])
+    description: str | None = Field(default=None, max_length=5000, examples=["Обновлённое описание"])
+    room_id: int | None = Field(default=None, examples=[2])
+    starts_at: AwareDatetime | None = Field(default=None, examples=["2026-11-27T18:30:00+07:00"])
+    ends_at: AwareDatetime | None = Field(default=None, examples=["2026-11-27T20:30:00+07:00"])
+    capacity: int | None = Field(default=None, gt=0, le=1000, examples=[25])
 
 
 class EventRead(EventBase):
