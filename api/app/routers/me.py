@@ -1,37 +1,38 @@
 from fastapi import APIRouter
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.auth import CurrentUser
 from app.db import SessionDep
-from app.models import Event, Registration, Room
+from app.models import Event, Registration
 from app.schemas import ErrorResponse, MyRegistration
 
-router = APIRouter(prefix="/api/me", tags=["Мои записи"])
-
-UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Не выполнен вход"}}
+router = APIRouter(prefix="/api/me", tags=["Записи"])
 
 
 @router.get(
     "/registrations",
     response_model=list[MyRegistration],
-    responses=UNAUTHORIZED,
+    responses={401: {"model": ErrorResponse, "description": "Не выполнен вход"}},
     summary="Мои записи",
-    description="Активные записи текущего пользователя по возрастанию времени начала.",
 )
 def my_registrations(user: CurrentUser, session: SessionDep):
     rows = session.execute(
-        select(Registration, Event, Room)
+        select(Registration.id, Event)
         .join(Event, Event.id == Registration.event_id)
-        .join(Room, Room.id == Event.room_id)
         .where(Registration.user_id == user.id, Registration.status == "active")
-        .order_by(Event.starts_at, Event.id)
+        .options(selectinload(Event.club), selectinload(Event.room))
+        .order_by(Event.starts_at)
     ).all()
     return [
         {
+            "registration_id": registration_id,
             "event_id": event.id,
             "title": event.title,
             "starts_at": event.starts_at,
-            "room_name": room.name,
+            "ends_at": event.ends_at,
+            "club": event.club,
+            "room": event.room,
         }
-        for _, event, room in rows
+        for registration_id, event in rows
     ]
